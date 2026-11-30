@@ -33,7 +33,7 @@ The system is deployed using a "one-script-per-device" model for maximum stabili
 5.  The event is recorded in two places:
     *   The central `attendance_systems` MySQL database.
     *   The local `attendance_log_[DeviceName].xlsx` file inside the device's folder.
-6.  An SMS message with the correct action is sent to the parent/guardian via the Sematime API.
+6.  An SMS message with the correct action is sent to the parent/guardian via the configured SMS provider.
 
 ## 3. Installation & Setup
 
@@ -60,9 +60,24 @@ The system is deployed using a "one-script-per-device" model for maximum stabili
     *   Copy the main `zkteco.py` script into each device sub-folder.
     *   **Edit each copy:** Open the `zkteco.py` file in each folder and modify the `DEVICES` list at the top to contain only the IP address and name for that specific device.
 
+    *   If upgrading an existing device folder, preserve its device, Access database and MySQL settings. Move any Sematime account ID and token from your old script into the Windows environment variables below.
+
+
 4.  **Place Launcher Files:**
     *   Copy `start_all_services.bat`, `stop_all_services.bat`, and `launch_silently.vbs` into the main project folder (`C:\NjoroGirlsSystem\`).
     *   Edit the paths inside these files to ensure they point to the correct locations of your device folders.
+
+### SMS provider setup on Windows
+
+Open **Edit environment variables for your account** while signed in as the Windows account that runs the scripts. Set `SMS_PROVIDER` to one of the values below and add that provider's variables using the credentials from its portal.
+
+| `SMS_PROVIDER` | Required Windows user variables |
+| --- | --- |
+| `sematime` (default if unset) | `SEMATIME_ACCOUNT_ID`, `SEMATIME_AUTH_TOKEN` |
+| `advanta` | `ADVANTA_API_KEY`, `ADVANTA_PARTNER_ID`, `ADVANTA_SHORTCODE` |
+| `hostpinnacle` | `HOSTPINNACLE_API_KEY`, `HOSTPINNACLE_SENDER_ID` |
+
+For Advanta and HostPinnacle, use the approved sender ID for your account. HostPinnacle uses an API key from the SMS portal. If using Task Scheduler, set the variables for the account selected in the task. Restart the device processes after changing your settings. Each process uses one provider for its SMS requests. After setup, test with an attendance punch linked to a phone you control and confirm receipt.
 
 ## 4. How to Use
 

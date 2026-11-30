@@ -9,8 +9,8 @@ import openpyxl
 from openpyxl import load_workbook, Workbook
 import http.client
 import json
+from urllib.parse import quote, urlencode
 import pyodbc
-import ssl
 from zk import ZK, const
 import time
 import mysql.connector
@@ -63,8 +63,6 @@ EXCEL_FILE = os.path.join(SCRIPT_DIR, f"attendance_log_{DEVICE_NAME_SAFE}.xlsx")
 PID_FILE_PATH = os.path.join(SCRIPT_DIR, f"biometrics_{DEVICE_NAME_SAFE}.pid")
 
 # --- Other Constants ---
-SEMATIME_ACCOUNT_ID = "13****33"
-SEMATIME_AUTH_TOKEN = "f57*****719"
 ACCESS_DB_PATH = r"C:\Program Files (x86)\ZKTeco\ZKTime5.0\att2000.mdb"
 db_config = { 'host': 'localhost', 'user': 'root', 'password': '', 'database': 'attendance_systems' }
 POLL_INTERVAL_SECONDS = 3
@@ -155,21 +153,133 @@ def connect_to_db():
         return None
 
 def send_sms(message, recipient):
-    if not recipient or not recipient.strip():
-        logger.error("SMS Error: Recipient phone number is missing or empty.")
+    provider = os.environ.get("SMS_PROVIDER", "sematime").strip().lower()
+    settings = {
+        "sematime": ("SEMATIME_ACCOUNT_ID", "SEMATIME_AUTH_TOKEN"),
+        "advanta": ("ADVANTA_API_KEY", "ADVANTA_PARTNER_ID", "ADVANTA_SHORTCODE"),
+        "hostpinnacle": ("HOSTPINNACLE_API_KEY", "HOSTPINNACLE_SENDER_ID"),
+    }
+    if provider not in settings:
+        logger.error("SMS Error: Set SMS_PROVIDER to sematime, advanta or hostpinnacle.")
         return
-    conn = http.client.HTTPSConnection("apis.sematime.com")
-    payload = json.dumps({"message": message, "recipients": recipient})
-    headers = {'Content-Type': 'application/json', 'AuthToken': SEMATIME_AUTH_TOKEN}
+
+    credentials = [os.environ.get(name, "").strip() for name in settings[provider]]
+    if not all(credentials):
+        logger.error("SMS Error: Set %s for %s.", ", ".join(settings[provider]), provider)
+        return
+
+    mobile = (recipient or "").strip()
+    if provider != "sematime":
+        mobile = normalize_sms_mobile(mobile)
+    if not mobile:
+        logger.error("SMS Error: Recipient phone number is missing or invalid.")
+        return
+
     try:
-        url = f"/v1/{SEMATIME_ACCOUNT_ID}/messages/single"
-        conn.request("POST", url, body=payload, headers=headers)
-        res = conn.getresponse()
-        data = res.read()
-        logger.info(f"SMS API Response: {data.decode('utf-8')}")
+        if provider == "sematime":
+            accepted = send_sematime_sms(message, mobile, *credentials)
+        elif provider == "advanta":
+            accepted = send_advanta_sms(message, mobile, *credentials)
+        else:
+            accepted = send_hostpinnacle_sms(message, mobile, *credentials)
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        logger.error("%s SMS request failed: %s", provider, type(error).__name__)
+        return
+
+    if accepted:
+        logger.info("%s accepted the SMS.", provider)
         store_sms(message)
-    except Exception as e: logger.error(f"SMS Sending Error: {e}")
-    finally: conn.close()
+
+
+def normalize_sms_mobile(recipient):
+    mobile = recipient.translate(str.maketrans("", "", " ()-"))
+    if mobile.startswith("+"):
+        mobile = mobile[1:]
+    if len(mobile) == 10 and mobile.startswith(("01", "07")):
+        mobile = "254" + mobile[1:]
+    elif len(mobile) == 9 and mobile.startswith(("1", "7")):
+        mobile = "254" + mobile
+    if not mobile.isascii() or not mobile.isdecimal():
+        return ""
+    return mobile
+
+
+def post_sms(host, path, body, headers):
+    conn = http.client.HTTPSConnection(host, timeout=15)
+    try:
+        conn.request("POST", path, body=body, headers=headers)
+        response = conn.getresponse()
+        if not 200 <= response.status < 300:
+            logger.error("%s SMS HTTP error: %s", host, response.status)
+            return None
+        return response.status, response.read()
+    finally:
+        conn.close()
+
+
+def send_sematime_sms(message, mobile, account_id, auth_token):
+    response = post_sms(
+        "apis.sematime.com", f"/v1/{quote(account_id, safe='')}/messages/single",
+        json.dumps({"message": message, "recipients": mobile}),
+        {"Content-Type": "application/json", "AuthToken": auth_token},
+    )
+    if response is None:
+        return False
+    if response[0] == 200:
+        return True
+    logger.error("Sematime SMS was not accepted (HTTP status: %s).", response[0])
+    return False
+
+
+def send_advanta_sms(message, mobile, apikey, partner_id, shortcode):
+    response = post_sms(
+        "quicksms.advantasms.com", "/api/services/sendsms/",
+        json.dumps({
+            "apikey": apikey, "partnerID": partner_id, "shortcode": shortcode,
+            "mobile": mobile, "message": message,
+        }),
+        {"Content-Type": "application/json"},
+    )
+    if response is None:
+        return False
+    details = json.loads(response[1])
+    if not isinstance(details, dict):
+        raise ValueError("Unexpected Advanta response")
+    if "responses" in details:
+        responses = details["responses"]
+        if not isinstance(responses, list) or len(responses) != 1 or not isinstance(responses[0], dict):
+            raise ValueError("Unexpected Advanta recipient response")
+        details = responses[0]
+
+    code = details.get("response-code", details.get("respose-code", details.get("response_code")))
+    if str(code) == "200":
+        return True
+    logger.error("Advanta SMS was not accepted (provider code: %s).",
+                 code if str(code).isdigit() else "unknown")
+    return False
+
+
+def send_hostpinnacle_sms(message, mobile, apikey, sender_id):
+    response = post_sms(
+        "smsportal.hostpinnacle.co.ke", "/SMSApi/send",
+        urlencode({
+            "sendMethod": "quick", "mobile": mobile, "msg": message, "senderid": sender_id,
+            "msgType": "text" if message.isascii() else "unicode", "output": "json",
+        }),
+        {"Content-Type": "application/x-www-form-urlencoded", "apikey": apikey},
+    )
+    if response is None:
+        return False
+    details = json.loads(response[1])
+    if not isinstance(details, dict):
+        raise ValueError("Unexpected HostPinnacle response")
+    code = details.get("statusCode")
+    if details.get("status") == "success" and str(code) == "200" and not details.get("invalidMobile"):
+        return True
+    logger.error("HostPinnacle SMS was not accepted (provider code: %s).",
+                 code if str(code).isdigit() else "unknown")
+    return False
+
 
 def store_sms(message):
     connection = connect_to_db()

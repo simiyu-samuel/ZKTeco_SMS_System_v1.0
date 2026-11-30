@@ -18,7 +18,7 @@ Key Features:
 • Real-Time Polling: Runs as a persistent background service, checking for new attendance logs every few seconds.
 • Accurate IN/OUT Logic: Intelligently interprets the device's punch code (0 for Check-In, 1 for Check-Out) to accurately determine the action. This is far more reliable than state-toggling logic.
 • Multi-Device Architecture: The system is designed to run one isolated Python process per device, preventing a single failing device from crashing the entire system. Management scripts (start_all, stop_all) are included.
-• Automatic SMS Notifications: Seamlessly integrates with the Sematime API to send instant, personalized SMS alerts to parents or guardians.
+• Automatic SMS Notifications: Supports Sematime, Advanta and HostPinnacle to send instant, personalized SMS alerts to parents or guardians.
 • Dual Data Logging:
 1. Central MySQL Database: All records are stored in a structured SQL database for easy reporting and building a future web UI.
 2. Local Excel Reports: Each device script automatically generates its own daily Excel log for simple, offline access.
@@ -51,5 +51,5 @@ Requirements:
 • Libraries: A requirements.txt file is included. Simply run pip install -r requirements.txt. Key libraries include pyzk, pyodbc, mysql-connector-python, openpyxl.
 • Hardware: One or more ZKTeco biometric devices accessible on the network.
 • Software: ZKTime 5.0 installed (for the Access DB user info).
-• API Account: A Sematime account for sending SMS.
+• API Account: An SMS account with Sematime, Advanta or HostPinnacle. See README.md for provider selection and Windows credentials.
 This script is the perfect accelerator for anyone looking to build or deploy a serious attendance management system. Get a massive head start and focus on what matters: delivering value to your clients.
