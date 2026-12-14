@@ -131,3 +131,7 @@ To ensure the system starts automatically when the server boots up (highly recom
 *   **PID File Exists Error:** If a script fails to start and logs this error, it means it did not shut down cleanly. Run `stop_all_services.bat` or manually delete the `.pid` file from the script's folder before restarting.
 
 ---
+
+## More tools at SimiForge
+
+AttendAlert is one of the free, open-source tools from [SimiForge](https://simiforge.whop.site), Samuel Simiyu's studio for developer tools, UI kits and themes. If you work with attendance exports, DataSentry CLI there cleans CSV and Excel files into accepted and rejected rows.
